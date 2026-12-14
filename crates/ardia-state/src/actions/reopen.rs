@@ -134,8 +134,7 @@ impl Tx<'_> {
         let snapshot = ClearedTabs {
             window_id: window.clone(),
             profile_id: w.profile_id.clone(),
-            closed_entry_ids: entries.iter().map(|e| e.id.clone()).collect(),
-            entries,
+            closed_entry_ids: entries.into_iter().map(|e| e.id).collect(),
             tab_order: order_before,
             groups: groups_before,
             splits: splits_before,
@@ -159,23 +158,19 @@ impl Tx<'_> {
         {
             return Err(ActionError::Invalid("the window changed since the clear"));
         }
-        if !snapshot
-            .closed_entry_ids
-            .iter()
-            .all(|id| self.s.closed.tabs.iter().any(|c| c.id == *id))
-        {
-            Arc::make_mut(&mut self.s.cleared).shift_remove(window);
-            return Err(ActionError::Invalid(
-                "those tabs were already reopened or forgotten",
-            ));
-        }
         Arc::make_mut(&mut self.s.cleared).shift_remove(window);
+        let recorded = |id: &EntryId| self.s.closed.tabs.iter().find(|c| c.id == *id).cloned();
+        let entries: Option<Vec<ClosedTab>> =
+            snapshot.closed_entry_ids.iter().map(recorded).collect();
+        let entries = entries.ok_or(ActionError::Invalid(
+            "those tabs were already reopened or forgotten",
+        ))?;
         let closed = self.closed_mut();
         closed
             .tabs
             .retain(|c| !snapshot.closed_entry_ids.contains(&c.id));
         let mut restored = Vec::new();
-        for entry in &snapshot.entries {
+        for entry in &entries {
             let original = entry
                 .tab_id
                 .clone()

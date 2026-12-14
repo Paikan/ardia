@@ -1366,6 +1366,54 @@ fn a_pin_parked_at_the_old_default_page_zoom_comes_back_at_the_new_one() {
     check_invariants(&w.state);
 }
 
+#[test]
+fn cleared_tabs_come_back_at_the_new_default_page_zoom_and_zoomed_ones_keep_theirs() {
+    let mut w = World::new();
+    let win = w.open();
+    let plain = w.open_tab(&win, "plain.com");
+    let zoomed = w.open_tab(&win, "zoomed.com");
+    w.act(Action::SetZoom {
+        tab: zoomed.clone(),
+        zoom: 1.5,
+    });
+    w.open_tab(&win, "current.com");
+    w.act(Action::ClearUnpinned {
+        window: win.clone(),
+    });
+    assert!(w.state.tab(plain.as_str()).is_none());
+    assert!(w.state.tab(zoomed.as_str()).is_none());
+    for zoom in [1.25, 0.67, 1.1] {
+        w.act(Action::UpdateSettings {
+            patch: SettingsPatch::new().set("defaultPageZoom", zoom),
+            from_sync: false,
+        });
+    }
+    w.act(Action::UndoClear { window: win });
+    assert_eq!(w.state.tab(plain.as_str()).unwrap().zoom, 1.1);
+    assert_eq!(w.state.tab(zoomed.as_str()).unwrap().zoom, 1.5);
+    check_invariants(&w.state);
+}
+
+#[test]
+fn a_new_default_page_zoom_never_revives_an_undo_the_window_has_moved_past() {
+    let mut w = World::new();
+    let win = w.open();
+    w.open_tab(&win, "plain.com");
+    w.open_tab(&win, "current.com");
+    w.act(Action::ClearUnpinned {
+        window: win.clone(),
+    });
+    assert!(ardia_state::closed::can_undo_clear(&w.state, &win));
+    w.open_tab(&win, "later.com");
+    assert!(!ardia_state::closed::can_undo_clear(&w.state, &win));
+    w.act(Action::UpdateSettings {
+        patch: SettingsPatch::new().set("defaultPageZoom", 1.25),
+        from_sync: false,
+    });
+    assert!(!ardia_state::closed::can_undo_clear(&w.state, &win));
+    assert!(w.try_act(Action::UndoClear { window: win }).is_err());
+}
+
 fn listed_in(e: &Env, profile: &ProfileId) -> Vec<TabId> {
     e.order()
         .into_iter()

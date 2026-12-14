@@ -31,11 +31,11 @@ pub fn set_default_zoom(zoom: f64) -> bool {
     if !zoom.is_finite() || zoom <= 0.0 {
         return false;
     }
-    let changed =
-        DEFAULT_ZOOM.swap(zoom.to_bits(), std::sync::atomic::Ordering::Relaxed) != zoom.to_bits();
+    let was = DEFAULT_ZOOM.swap(zoom.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    let changed = was != zoom.to_bits();
     #[cfg(target_os = "macos")]
     if changed {
-        mac::follow_default_zoom(zoom);
+        mac::follow_default_zoom(f64::from_bits(was), zoom);
     }
     changed
 }
@@ -3532,17 +3532,17 @@ mod mac {
         store_zoom(profile, host, zoom);
     }
 
-    pub(super) fn follow_default_zoom(zoom: f64) {
+    pub(super) fn follow_default_zoom(was: f64, zoom: f64) {
         ZOOMS.with(|z| super::without_default_zooms(&mut z.borrow_mut(), zoom));
         PAGES.with(|pages| {
             for page in pages.borrow().values() {
                 let host = host_of(&current_url(&page.web));
                 let profile = page.delegate.ivars().profile.borrow().clone();
-                let overridden = ZOOMS.with(|z| z.borrow().contains_key(&(profile, host.clone())));
-                if host.is_empty() || overridden {
-                    continue;
-                }
-                if (unsafe { page.web.pageZoom() } - zoom).abs() > 0.001 {
+                let site_at_default =
+                    !host.is_empty() && stored_override(&profile, &host).is_none();
+                let shown = unsafe { page.web.pageZoom() };
+                let follows = site_at_default || (shown - was).abs() < 0.001;
+                if follows && (shown - zoom).abs() > 0.001 {
                     unsafe { page.web.setPageZoom(zoom) };
                     page.delegate.emit(WebKitEvent::Zoom(zoom));
                 }

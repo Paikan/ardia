@@ -1435,6 +1435,84 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         Some(on && off && left == expected)
     }
 
+    fn pages_at_the_default_zoom_follow_a_new_default(run: &mut Run, base: &str) {
+        let shown = |tab: &TabId| page::web_of(tab).map(|web| unsafe { web.pageZoom() });
+        let at = |tab: &TabId, zoom: f64| shown(tab).is_some_and(|z| (z - zoom).abs() < 1e-3);
+        let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+        let plain = TabId::new("native-zoom-plain");
+        let zoomed = TabId::new("native-zoom-zoomed");
+        let blank = TabId::new("native-zoom-blank");
+        let blank_zoomed = TabId::new("native-zoom-blank-zoomed");
+        let tabs = [
+            (&plain, format!("{base}/theme")),
+            (&zoomed, format!("{base}/theme")),
+            (&blank, "about:blank".to_owned()),
+            (&blank_zoomed, "about:blank".to_owned()),
+        ];
+        let opened = tabs
+            .iter()
+            .all(|(tab, url)| page::open(spec(tab, url.clone(), &seen)).is_some());
+        let committed = |tab: &TabId| {
+            seen.lock().is_ok_and(|events| {
+                events.iter().any(|(from, event)| {
+                    from == tab && matches!(event, WebKitEvent::Committed { .. })
+                })
+            })
+        };
+        run.check(
+            "two tabs of one site and two blank ones open at the default zoom",
+            opened
+                && wait(20, || tabs.iter().all(|(tab, _)| committed(tab)))
+                && tabs.iter().all(|(tab, _)| at(tab, 1.0)),
+        );
+        page::set_zoom(&zoomed, 1.5);
+        page::set_zoom(&blank_zoomed, 1.5);
+        if let Ok(mut events) = seen.lock() {
+            events.clear();
+        }
+        page::set_default_zoom(1.25);
+        run.check(
+            "a tab at the default follows a new one while its site is zoomed in another tab",
+            at(&plain, 1.25),
+        );
+        run.check(
+            "a page with no host follows a new default",
+            at(&blank, 1.25),
+        );
+        run.check(
+            "tabs zoomed by hand keep their zoom",
+            at(&zoomed, 1.5) && at(&blank_zoomed, 1.5),
+        );
+        let told = |tab: &TabId| -> Vec<f64> {
+            seen.lock()
+                .map(|events| {
+                    events
+                        .iter()
+                        .filter_map(|(from, event)| match event {
+                            WebKitEvent::Zoom(zoom) if from == tab => Some(*zoom),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        run.check(
+            "only the tabs that moved report a zoom, once each",
+            [&plain, &blank].iter().all(|tab| told(tab) == [1.25])
+                && told(&zoomed).is_empty()
+                && told(&blank_zoomed).is_empty(),
+        );
+        page::set_default_zoom(1.0);
+        run.check(
+            "going back to the old default brings the same tabs back",
+            at(&plain, 1.0) && at(&blank, 1.0) && at(&zoomed, 1.5) && at(&blank_zoomed, 1.5),
+        );
+        page::set_zoom(&zoomed, 1.0);
+        for (tab, _) in &tabs {
+            page::close(tab);
+        }
+    }
+
     pub fn run() -> i32 {
         unsafe {
             let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
@@ -2510,6 +2588,7 @@ true"#,
         }
 
         theme_removals_resample_the_page(&mut run, &base);
+        pages_at_the_default_zoom_follow_a_new_default(&mut run, &base);
         a_peek_page_waits_for_its_first_paint_on_ardias_backdrop(&mut run, &base, &server);
         webkit_switch_frame_follows_native_visibility(&mut run, &base);
         worker_opener_follows_native_visibility(&mut run, &base);

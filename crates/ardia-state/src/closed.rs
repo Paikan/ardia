@@ -730,7 +730,6 @@ impl ParkedPins {
 pub struct ClearedTabs {
     pub window_id: WindowId,
     pub profile_id: ProfileId,
-    pub entries: Vec<ClosedTab>,
     pub closed_entry_ids: Vec<EntryId>,
     pub tab_order: Vec<TabId>,
     pub groups: Vec<TabGroup>,

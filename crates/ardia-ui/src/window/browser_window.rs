@@ -2096,7 +2096,7 @@ impl BrowserWindowView {
             .snapshot()
             .cleared
             .get(&self.window_id)
-            .is_some_and(|cleared| !cleared.entries.is_empty());
+            .is_some_and(|cleared| !cleared.closed_entry_ids.is_empty());
         if !recorded {
             return;
         }
