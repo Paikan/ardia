@@ -251,10 +251,8 @@ pub fn panel_frame(c: &Chrome, variant: Variant, has_results: bool) -> Frame {
                 c.layout,
                 crate::window::caption_buttons::platform(),
             );
-            let reach = if caption_room > 0.0 {
+            let reach = if caption_room > 0.0 || (c.layout.trailing && c.layout.sidebar.is_some()) {
                 c.layout.card.right() - caption_room + crate::omnibox::frame::WINDOW_MARGIN
-            } else if c.layout.trailing && c.layout.sidebar.is_some() {
-                c.layout.card.right() + crate::omnibox::frame::WINDOW_MARGIN
             } else {
                 width
             };

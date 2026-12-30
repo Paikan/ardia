@@ -1,25 +1,18 @@
 use gpui::{TestAppContext, VisualTestContext};
+use state::platform::Platform;
 
-use super::support::{Browser, setting, settle};
+use super::support::{Browser, SteppedClock, setting, settle};
 use crate::omnibox::Variant;
-
-fn close(browser: &Browser, cx: &mut TestAppContext) {
-    for _ in 0..3 {
-        if !browser.view(cx, |view| view.panel().is_open()) {
-            return;
-        }
-        browser.keys(cx, "escape");
-    }
-}
 
 #[gpui::test]
 fn the_command_bar_from_the_toolbar_field_stays_clear_of_the_sidebar_on_either_side(
     cx: &mut TestAppContext,
 ) {
+    let _clock = SteppedClock::start();
     for side in ["left", "right"] {
         for narrowest in [false, true] {
             for opened_by in ["click", "cmd-l"] {
-                let browser = Browser::open(cx);
+                let browser = Browser::open_on(cx, Platform::Mac);
                 browser.new_tab(cx, "https://example.com/");
                 setting(&browser, cx, "tabLayout", "sidebar");
                 setting(&browser, cx, "addressBar", "toolbar");
@@ -58,7 +51,7 @@ fn the_command_bar_from_the_toolbar_field_stays_clear_of_the_sidebar_on_either_s
                     clear,
                     "{case}: the bar {panel:?} stays clear of the sidebar {sidebar:?}"
                 );
-                close(&browser, cx);
+                browser.remove_window(cx);
             }
         }
     }
